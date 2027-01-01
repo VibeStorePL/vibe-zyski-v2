@@ -1,12 +1,12 @@
 // === KONFIGURACJA SUPABASE ===
 const SUPABASE_URL = 'https://irhbsnqpmpdjcduvvdfb.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_V8RnJc2RnZorV4LhLx64JA_cCjHCddZ';
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 
-// Mapowanie maila na imię wyświetlane przy sprzedaży (możesz dopisać lub zmienić)
+// Mapowanie maila na imię wyświetlane przy sprzedaży
 const USER_NAMES = {
-  'knaporasklep@gmail.com': 'Kacper',
-  'helikopter1728@gmail.com': 'Grzegorz'
+  'knaporasklep@gmail.com': 'Ty',
+  // 'mail-grzegorza@gmail.com': 'Grzegorz'
 };
 
 function getDisplayName(email) {
@@ -40,6 +40,8 @@ const statSplit = document.getElementById('stat-split');
 const btnToggleProductForm = document.getElementById('btn-toggle-product-form');
 const productForm = document.getElementById('product-form');
 const productList = document.getElementById('product-list');
+const prodImageInput = document.getElementById('prod-image');
+const btnSaveProduct = document.getElementById('btn-save-product');
 
 const saleForm = document.getElementById('sale-form');
 const saleProductSelect = document.getElementById('sale-product');
@@ -125,6 +127,20 @@ btnToggleProductForm.addEventListener('click', () => {
   productForm.classList.toggle('hidden');
 });
 
+async function uploadProductImage(file, userId) {
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+  const { error } = await sb.storage
+    .from('product-images')
+    .upload(path, file, { cacheControl: '3600', upsert: false });
+
+  if (error) throw error;
+
+  const { data } = sb.storage.from('product-images').getPublicUrl(path);
+  return data.publicUrl;
+}
+
 async function loadProducts() {
   const { data, error } = await sb
     .from('products')
@@ -138,7 +154,6 @@ async function loadProducts() {
 
   productsCache = data || [];
 
-  // Aktualizacja dropdowna "Sprzedaj z listy"
   saleProductSelect.innerHTML = '<option value="">— Wybierz produkt z listy —</option>';
   productsCache.forEach((p) => {
     const opt = document.createElement('option');
@@ -147,7 +162,6 @@ async function loadProducts() {
     saleProductSelect.appendChild(opt);
   });
 
-  // Lista produktów pod formularzem
   if (productsCache.length === 0) {
     productList.innerHTML = '<p class="empty-text">Brak produktów na liście. Kliknij „+ Dodaj produkt”.</p>';
     return;
@@ -157,21 +171,27 @@ async function loadProducts() {
   productsCache.forEach((p) => {
     const item = document.createElement('div');
     item.className = 'tx-item';
+    const thumbHtml = p.image_url
+      ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" class="product-thumb" loading="lazy" />`
+      : `<div class="product-thumb-placeholder">Brak foto</div>`;
+
     item.innerHTML = `
-      <div class="tx-info">
-        <div class="tx-title">${escapeHtml(p.name)}</div>
-        <div class="tx-meta">Koszt: ${formatPLN(p.cost_price)}${p.default_platform ? ' · ' + escapeHtml(p.default_platform) : ''} · Dodał: ${escapeHtml(getDisplayName(p.created_by_email))}</div>
+      <div class="product-left">
+        ${thumbHtml}
+        <div class="tx-info">
+          <div class="tx-title">${escapeHtml(p.name)}</div>
+          <div class="tx-meta">Koszt: ${formatPLN(p.cost_price)}${p.default_platform ? ' · ' + escapeHtml(p.default_platform) : ''} · Dodał: ${escapeHtml(getDisplayName(p.created_by_email))}</div>
+        </div>
       </div>
       <div class="tx-right">
         <button class="btn-del" title="Usuń produkt" data-id="${p.id}">✕</button>
       </div>
     `;
-    item.querySelector('.btn-del').addEventListener('click', () => deleteProduct(p.id));
+    item.querySelector('.btn-del').addEventListener('click', () => deleteProduct(p));
     productList.appendChild(item);
   });
 }
 
-// Auto-uzupełnianie kosztu i platformy po wybraniu produktu
 saleProductSelect.addEventListener('change', () => {
   const prod = productsCache.find((p) => p.id === saleProductSelect.value);
   if (prod) {
@@ -197,29 +217,57 @@ productForm.addEventListener('submit', async (e) => {
   const user = userData?.user;
   if (!user) return;
 
-  const payload = {
-    name: document.getElementById('prod-name').value.trim(),
-    cost_price: parseFloat(document.getElementById('prod-cost').value),
-    default_platform: document.getElementById('prod-platform').value,
-    created_by: user.id,
-    created_by_email: user.email
-  };
+  btnSaveProduct.disabled = true;
+  btnSaveProduct.textContent = 'Zapisywanie...';
 
-  const { error } = await sb.from('products').insert([payload]);
-  if (error) {
-    alert('Błąd zapisu produktu: ' + error.message);
-    return;
+  try {
+    let imageUrl = null;
+    const file = prodImageInput.files?.[0];
+    if (file) {
+      imageUrl = await uploadProductImage(file, user.id);
+    }
+
+    const payload = {
+      name: document.getElementById('prod-name').value.trim(),
+      cost_price: parseFloat(document.getElementById('prod-cost').value),
+      default_platform: document.getElementById('prod-platform').value,
+      image_url: imageUrl,
+      created_by: user.id,
+      created_by_email: user.email
+    };
+
+    const { error } = await sb.from('products').insert([payload]);
+    if (error) {
+      alert('Błąd zapisu produktu: ' + error.message);
+      return;
+    }
+
+    document.getElementById('prod-name').value = '';
+    document.getElementById('prod-cost').value = '';
+    prodImageInput.value = '';
+    productForm.classList.add('hidden');
+    loadProducts();
+  } catch (err) {
+    alert('Błąd przesyłania zdjęcia: ' + (err.message || err));
+  } finally {
+    btnSaveProduct.disabled = false;
+    btnSaveProduct.textContent = 'Zapisz na listę';
   }
-
-  document.getElementById('prod-name').value = '';
-  document.getElementById('prod-cost').value = '';
-  productForm.classList.add('hidden');
-  loadProducts();
 });
 
-async function deleteProduct(id) {
+async function deleteProduct(product) {
   if (!confirm('Usunąć ten produkt z listy?')) return;
-  const { error } = await sb.from('products').delete().eq('id', id);
+
+  if (product.image_url) {
+    const marker = '/object/public/product-images/';
+    const idx = product.image_url.indexOf(marker);
+    if (idx !== -1) {
+      const storagePath = decodeURIComponent(product.image_url.slice(idx + marker.length));
+      await sb.storage.from('product-images').remove([storagePath]);
+    }
+  }
+
+  const { error } = await sb.from('products').delete().eq('id', product.id);
   if (error) {
     alert('Błąd usuwania produktu: ' + error.message);
     return;
@@ -227,7 +275,7 @@ async function deleteProduct(id) {
   loadProducts();
 }
 
-// === SZYBKA SPRZEDAŻ (AUTOMATYCZNY WYDATEK + PRZYCHÓD) ===
+// === SZYBKA SPRZEDAŻ ===
 saleForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const { data: userData } = await sb.auth.getUser();
