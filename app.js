@@ -5,8 +5,8 @@ const APP_VERSION = 4;
 
 // Mapowanie maila na imię wyświetlane przy sprzedaży
 const USER_NAMES = {
-  'knaporasklep@gmail.com': 'Ty',
-  // 'mail-grzegorza@gmail.com': 'Grzegorz'
+  'knaporasklep@gmail.com': 'Kacper',
+  'helikopter1728@gmail.com': 'Grzegorz'
 };
 
 function getDisplayName(email) {
