@@ -1,7 +1,21 @@
-// === KONFIGURACJA SUPABASE (Wklej swoje dane z Project Settings -> API) ===
+// === KONFIGURACJA SUPABASE ===
 const SUPABASE_URL = 'https://irhbsnqpmpdjcduvvdfb.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_V8RnJc2RnZorV4LhLx64JA_cCjHCddZ';
-const APP_VERSION = 2;
+const APP_VERSION = 3;
+
+// Mapowanie maila na imię wyświetlane przy sprzedaży (możesz dopisać lub zmienić)
+const USER_NAMES = {
+  'knaporasklep@gmail.com': 'Ty',
+  // 'mail-grzegorza@gmail.com': 'Grzegorz'
+};
+
+function getDisplayName(email) {
+  if (!email) return 'Nieznany';
+  const lower = email.toLowerCase();
+  if (USER_NAMES[lower]) return USER_NAMES[lower];
+  if (lower.includes('grzegorz')) return 'Grzegorz';
+  return email.split('@')[0];
+}
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -13,18 +27,37 @@ const authError = document.getElementById('auth-error');
 const userEmailEl = document.getElementById('user-email');
 const btnLogout = document.getElementById('btn-logout');
 const btnRefresh = document.getElementById('btn-refresh');
-const txForm = document.getElementById('tx-form');
-const txList = document.getElementById('tx-list');
 const updateBanner = document.getElementById('update-banner');
 const btnReload = document.getElementById('btn-reload');
 
+// Statystyki
 const statIncome = document.getElementById('stat-income');
 const statExpense = document.getElementById('stat-expense');
 const statProfit = document.getElementById('stat-profit');
 const statSplit = document.getElementById('stat-split');
 
-// Domyślna data = dzisiaj
+// Produkty i sprzedaż
+const btnToggleProductForm = document.getElementById('btn-toggle-product-form');
+const productForm = document.getElementById('product-form');
+const productList = document.getElementById('product-list');
+
+const saleForm = document.getElementById('sale-form');
+const saleProductSelect = document.getElementById('sale-product');
+const saleCostInput = document.getElementById('sale-cost');
+const salePriceInput = document.getElementById('sale-price');
+const salePlatformSelect = document.getElementById('sale-platform');
+const saleDateInput = document.getElementById('sale-date');
+const salePreview = document.getElementById('sale-preview');
+
+// Ręczny wpis i historia
+const txForm = document.getElementById('tx-form');
+const txList = document.getElementById('tx-list');
+
+let productsCache = [];
+
+// Domyślne daty = dzisiaj
 document.getElementById('tx-date').valueAsDate = new Date();
+saleDateInput.valueAsDate = new Date();
 
 function formatPLN(val) {
   return Number(val || 0).toLocaleString('pl-PL', {
@@ -33,7 +66,15 @@ function formatPLN(val) {
   }) + ' zł';
 }
 
-// Sprawdzanie nowej wersji aplikacji z version.json
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Sprawdzanie wersji
 async function checkUpdate() {
   try {
     const res = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -49,7 +90,7 @@ btnReload.addEventListener('click', () => {
   window.location.reload(true);
 });
 
-// Logowanie
+// Logowanie / wylogowanie
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   authError.textContent = '';
@@ -62,17 +103,16 @@ loginForm.addEventListener('submit', async (e) => {
   }
 });
 
-// Wylogowanie
 btnLogout.addEventListener('click', async () => {
   await sb.auth.signOut();
 });
 
-// Reakcja na zmianę sesji
 sb.auth.onAuthStateChange((_event, session) => {
   if (session?.user) {
     authView.classList.add('hidden');
     appView.classList.remove('hidden');
-    userEmailEl.textContent = session.user.email;
+    userEmailEl.textContent = getDisplayName(session.user.email);
+    loadProducts();
     loadTransactions();
   } else {
     appView.classList.add('hidden');
@@ -80,7 +120,168 @@ sb.auth.onAuthStateChange((_event, session) => {
   }
 });
 
-// Pobieranie wpisów
+// === PRODUKTY (LISTA RZECZY W SPRZEDAŻY) ===
+btnToggleProductForm.addEventListener('click', () => {
+  productForm.classList.toggle('hidden');
+});
+
+async function loadProducts() {
+  const { data, error } = await sb
+    .from('products')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    productList.innerHTML = `<p class="error-text">Błąd produktów: ${error.message}</p>`;
+    return;
+  }
+
+  productsCache = data || [];
+
+  // Aktualizacja dropdowna "Sprzedaj z listy"
+  saleProductSelect.innerHTML = '<option value="">— Wybierz produkt z listy —</option>';
+  productsCache.forEach((p) => {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = `${p.name} (koszt: ${formatPLN(p.cost_price)})`;
+    saleProductSelect.appendChild(opt);
+  });
+
+  // Lista produktów pod formularzem
+  if (productsCache.length === 0) {
+    productList.innerHTML = '<p class="empty-text">Brak produktów na liście. Kliknij „+ Dodaj produkt”.</p>';
+    return;
+  }
+
+  productList.innerHTML = '';
+  productsCache.forEach((p) => {
+    const item = document.createElement('div');
+    item.className = 'tx-item';
+    item.innerHTML = `
+      <div class="tx-info">
+        <div class="tx-title">${escapeHtml(p.name)}</div>
+        <div class="tx-meta">Koszt: ${formatPLN(p.cost_price)}${p.default_platform ? ' · ' + escapeHtml(p.default_platform) : ''} · Dodał: ${escapeHtml(getDisplayName(p.created_by_email))}</div>
+      </div>
+      <div class="tx-right">
+        <button class="btn-del" title="Usuń produkt" data-id="${p.id}">✕</button>
+      </div>
+    `;
+    item.querySelector('.btn-del').addEventListener('click', () => deleteProduct(p.id));
+    productList.appendChild(item);
+  });
+}
+
+// Auto-uzupełnianie kosztu i platformy po wybraniu produktu
+saleProductSelect.addEventListener('change', () => {
+  const prod = productsCache.find((p) => p.id === saleProductSelect.value);
+  if (prod) {
+    saleCostInput.value = prod.cost_price;
+    if (prod.default_platform) salePlatformSelect.value = prod.default_platform;
+  }
+  updateSalePreview();
+});
+
+function updateSalePreview() {
+  const cost = parseFloat(saleCostInput.value) || 0;
+  const price = parseFloat(salePriceInput.value) || 0;
+  const profit = price - cost;
+  salePreview.textContent = `Zysk z tej sprzedaży: ${formatPLN(profit)}`;
+}
+
+saleCostInput.addEventListener('input', updateSalePreview);
+salePriceInput.addEventListener('input', updateSalePreview);
+
+productForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { data: userData } = await sb.auth.getUser();
+  const user = userData?.user;
+  if (!user) return;
+
+  const payload = {
+    name: document.getElementById('prod-name').value.trim(),
+    cost_price: parseFloat(document.getElementById('prod-cost').value),
+    default_platform: document.getElementById('prod-platform').value,
+    created_by: user.id,
+    created_by_email: user.email
+  };
+
+  const { error } = await sb.from('products').insert([payload]);
+  if (error) {
+    alert('Błąd zapisu produktu: ' + error.message);
+    return;
+  }
+
+  document.getElementById('prod-name').value = '';
+  document.getElementById('prod-cost').value = '';
+  productForm.classList.add('hidden');
+  loadProducts();
+});
+
+async function deleteProduct(id) {
+  if (!confirm('Usunąć ten produkt z listy?')) return;
+  const { error } = await sb.from('products').delete().eq('id', id);
+  if (error) {
+    alert('Błąd usuwania produktu: ' + error.message);
+    return;
+  }
+  loadProducts();
+}
+
+// === SZYBKA SPRZEDAŻ (AUTOMATYCZNY WYDATEK + PRZYCHÓD) ===
+saleForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { data: userData } = await sb.auth.getUser();
+  const user = userData?.user;
+  if (!user) return;
+
+  const prod = productsCache.find((p) => p.id === saleProductSelect.value);
+  if (!prod) {
+    alert('Wybierz produkt z listy.');
+    return;
+  }
+
+  const cost = parseFloat(saleCostInput.value) || 0;
+  const price = parseFloat(salePriceInput.value);
+  const platform = salePlatformSelect.value;
+  const date = saleDateInput.value;
+
+  const rows = [];
+  if (cost > 0) {
+    rows.push({
+      type: 'expense',
+      amount: cost,
+      title: `Koszt: ${prod.name}`,
+      category: platform,
+      date,
+      created_by: user.id,
+      created_by_email: user.email
+    });
+  }
+
+  rows.push({
+    type: 'income',
+    amount: price,
+    title: `Sprzedaż: ${prod.name}`,
+    category: platform,
+    date,
+    created_by: user.id,
+    created_by_email: user.email
+  });
+
+  const { error } = await sb.from('transactions').insert(rows);
+  if (error) {
+    alert('Nie udało się zapisać sprzedaży: ' + error.message);
+    return;
+  }
+
+  saleProductSelect.value = '';
+  saleCostInput.value = '';
+  salePriceInput.value = '';
+  updateSalePreview();
+  loadTransactions();
+});
+
+// === HISTORIA I RĘCZNE WPISY ===
 async function loadTransactions() {
   txList.innerHTML = '<p class="empty-text">Ładowanie...</p>';
   const { data, error } = await sb
@@ -98,7 +299,7 @@ async function loadTransactions() {
   let expense = 0;
 
   if (!data || data.length === 0) {
-    txList.innerHTML = '<p class="empty-text">Brak wpisów. Dodaj pierwszy powyżej.</p>';
+    txList.innerHTML = '<p class="empty-text">Brak wpisów. Dodaj pierwszą sprzedaż powyżej.</p>';
   } else {
     txList.innerHTML = '';
     data.forEach((tx) => {
@@ -106,13 +307,14 @@ async function loadTransactions() {
       if (tx.type === 'income') income += amt;
       else expense += amt;
 
+      const who = getDisplayName(tx.created_by_email);
       const item = document.createElement('div');
       item.className = 'tx-item';
       const sign = tx.type === 'income' ? '+' : '-';
       item.innerHTML = `
         <div class="tx-info">
           <div class="tx-title">${escapeHtml(tx.title)}</div>
-          <div class="tx-meta">${tx.date}${tx.category ? ' · ' + escapeHtml(tx.category) : ''}${tx.created_by_email ? ' · ' + escapeHtml(tx.created_by_email) : ''}</div>
+          <div class="tx-meta">${tx.date}${tx.category ? ' · ' + escapeHtml(tx.category) : ''} · ${tx.type === 'income' ? 'Sprzedał' : 'Dodał'}: ${escapeHtml(who)}</div>
         </div>
         <div class="tx-right">
           <span class="tx-amount ${tx.type}">${sign}${formatPLN(amt)}</span>
@@ -131,7 +333,6 @@ async function loadTransactions() {
   statSplit.textContent = formatPLN(profit / 2);
 }
 
-// Dodawanie wpisu
 txForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const { data: userData } = await sb.auth.getUser();
@@ -160,7 +361,6 @@ txForm.addEventListener('submit', async (e) => {
   loadTransactions();
 });
 
-// Usuwanie wpisu
 async function deleteTransaction(id) {
   if (!confirm('Usunąć ten wpis?')) return;
   const { error } = await sb.from('transactions').delete().eq('id', id);
@@ -171,15 +371,8 @@ async function deleteTransaction(id) {
   loadTransactions();
 }
 
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 btnRefresh.addEventListener('click', () => {
+  loadProducts();
   loadTransactions();
   checkUpdate();
 });
