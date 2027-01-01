@@ -8,20 +8,19 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
-  <!-- Ekran aktualizacji -->
   <div id="update-banner" class="update-banner hidden">
     <span>Dostępna nowa wersja aplikacji!</span>
     <button id="btn-reload">Odśwież teraz</button>
   </div>
 
-  <!-- Ekran logowania -->
+  <!-- Logowanie -->
   <div id="auth-view" class="view">
     <div class="card auth-card">
       <div class="brand">
         <span class="brand-dot"></span>
         <h1>Vibe Zyski</h1>
       </div>
-      <p class="subtitle">Wspólny panel finansów dla 2 osób</p>
+      <p class="subtitle">Wspólny panel sprzedaży i finansów</p>
       <form id="login-form">
         <label for="email">E-mail</label>
         <input type="email" id="email" placeholder="twoj@email.pl" required />
@@ -33,7 +32,7 @@
     </div>
   </div>
 
-  <!-- Główny widok aplikacji -->
+  <!-- Główny widok -->
   <div id="app-view" class="view hidden">
     <header class="topbar">
       <div class="brand-sm">
@@ -47,14 +46,14 @@
     </header>
 
     <main class="container">
-      <!-- Podsumowanie -->
+      <!-- Statystyki -->
       <section class="stats-grid">
         <div class="stat-card">
-          <span class="stat-label">Przychody</span>
+          <span class="stat-label">Przychody (sprzedaż)</span>
           <strong id="stat-income" class="stat-value income">0,00 zł</strong>
         </div>
         <div class="stat-card">
-          <span class="stat-label">Wydatki</span>
+          <span class="stat-label">Wydatki (koszty)</span>
           <strong id="stat-expense" class="stat-value expense">0,00 zł</strong>
         </div>
         <div class="stat-card highlight">
@@ -67,9 +66,62 @@
         </div>
       </section>
 
-      <!-- Formularz dodawania -->
+      <!-- Szybka sprzedaż z listy produktów -->
       <section class="card">
-        <h2>Dodaj wpis</h2>
+        <h2>Sprzedaj z listy</h2>
+        <form id="sale-form" class="tx-form">
+          <select id="sale-product" required>
+            <option value="">— Wybierz produkt z listy —</option>
+          </select>
+          <div class="form-row">
+            <input type="number" id="sale-cost" step="0.01" min="0" placeholder="Koszt produktu (zł)" required />
+            <input type="number" id="sale-price" step="0.01" min="0.01" placeholder="Cena sprzedaży (zł)" required />
+          </div>
+          <div class="form-row">
+            <select id="sale-platform" required>
+              <option value="Vinted">Vinted</option>
+              <option value="Allegro">Allegro</option>
+              <option value="OLX">OLX</option>
+              <option value="Instagram / Prywatnie">Instagram / Prywatnie</option>
+              <option value="Inne">Inne</option>
+            </select>
+            <input type="date" id="sale-date" required />
+          </div>
+          <p id="sale-preview" class="subtitle" style="margin-bottom:0;">Zysk z tej sprzedaży: 0,00 zł</p>
+          <button type="submit" class="btn-primary">Dodaj sprzedaż (auto-wydatek + przychód)</button>
+        </form>
+      </section>
+
+      <!-- Lista produktów (magazyn) -->
+      <section class="card">
+        <div class="section-header">
+          <h2>Produkty w sprzedaży</h2>
+          <button id="btn-toggle-product-form" class="btn-ghost">+ Dodaj produkt</button>
+        </div>
+
+        <form id="product-form" class="tx-form hidden" style="margin-bottom: 14px;">
+          <input type="text" id="prod-name" placeholder="Nazwa produktu (np. Bluza Nike czarna M)" required />
+          <div class="form-row">
+            <input type="number" id="prod-cost" step="0.01" min="0" placeholder="Ile Cię kosztuje (zł)" required />
+            <select id="prod-platform">
+              <option value="Vinted">Domyślnie: Vinted</option>
+              <option value="Allegro">Domyślnie: Allegro</option>
+              <option value="OLX">Domyślnie: OLX</option>
+              <option value="Instagram / Prywatnie">Instagram / Prywatnie</option>
+              <option value="Inne">Inne</option>
+            </select>
+          </div>
+          <button type="submit" class="btn-primary" style="margin-top:4px;">Zapisz na listę</button>
+        </form>
+
+        <div id="product-list" class="tx-list">
+          <p class="empty-text">Brak produktów na liście.</p>
+        </div>
+      </section>
+
+      <!-- Ręczny wpis (jak wcześniej) -->
+      <section class="card">
+        <h2>Inny wpis (ręcznie)</h2>
         <form id="tx-form" class="tx-form">
           <div class="form-row">
             <select id="tx-type" required>
@@ -78,9 +130,9 @@
             </select>
             <input type="number" id="tx-amount" step="0.01" min="0.01" placeholder="Kwota (zł)" required />
           </div>
-          <input type="text" id="tx-title" placeholder="Opis (np. Sprzedaż bluzy, Prowizja)" required />
+          <input type="text" id="tx-title" placeholder="Opis (np. Prowizja, Opakowania)" required />
           <div class="form-row">
-            <input type="text" id="tx-category" placeholder="Kategoria (np. Vinted, Wysyłka)" />
+            <input type="text" id="tx-category" placeholder="Platforma / kategoria" />
             <input type="date" id="tx-date" required />
           </div>
           <button type="submit" class="btn-primary">Zapisz wpis</button>
