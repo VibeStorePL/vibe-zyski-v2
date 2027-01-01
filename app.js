@@ -1,7 +1,7 @@
 // === KONFIGURACJA SUPABASE (Wklej swoje dane z Project Settings -> API) ===
 const SUPABASE_URL = 'https://irhbsnqpmpdjcduvvdfb.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_V8RnJc2RnZorV4LhLx64JA_cCjHCddZ';
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
